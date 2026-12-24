@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador de Entrevista Ejecutiva con IA</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        .contenedor { max-width: 900px; width: 100%; background: #1e293b; padding: 25px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+        .config { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+        input, select { padding: 10px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: white; flex: 1; }
+        .sala-video { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+        video { width: 100%; border-radius: 10px; background: #000; border: 2px solid #38bdf8; transform: scaleX(-1); }
+        .panel-jefe { background: #0f172a; border-radius: 10px; padding: 20px; display: flex; flex-direction: column; justify-content: center; align-items: center; border: 2px solid #475569; text-align: center; }
+        .avatar-jefe { width: 80px; height: 80px; background: #38bdf8; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 32px; margin-bottom: 15px; }
+        .hablando { animation: pulso 1s infinite; box-shadow: 0 0 20px #38bdf8; }
+        @keyframes pulso { 0% { transform: scale(1); } 50% { transform: scale(1.08); } 100% { transform: scale(1); } }
+        .controles { display: flex; gap: 15px; justify-content: center; }
+        button { padding: 12px 24px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 16px; transition: 0.2s; }
+        .btn-iniciar { background: #10b981; color: white; }
+        .btn-grabar { background: #3b82f6; color: white; }
+        .btn-detener { background: #ef4444; color: white; display: none; }
+        .resultados { margin-top: 20px; padding: 15px; background: #0f172a; border-radius: 8px; border-left: 4px solid #f59e0b; display: none; }
+        .bloqueado { filter: blur(4px); user-select: none; }
+        .btn-pro { background: #f59e0b; color: #000; margin-top: 10px; display: inline-block; }
+    </style>
+</head>
+<body>
+
+<div class="contenedor">
+    <h2>👔 Entrevista Ejecutiva en Vivo (IA)</h2>
+    
+    <!-- Configuración inicial -->
+    <div class="config">
+        <input type="text" id="puesto" placeholder="Puesto al que postulas (ej. Analista Financiero)" value="Ejecutivo de Ventas">
+        <input type="text" id="industria" placeholder="Sector (ej. Banca, Tecnología)" value="Comercial">
+        <select id="plan" disabled>
+        <option value="false">Versión Gratuita (3 preguntas)</option>
+            <option value="true">Versión PRO (8 preguntas + Reporte)</option>
+        </select>
+    </div>
+
+    <!-- Sala de videollamada -->
+    <div class="sala-video">
+        <div>
+            <video id="camara" autoplay muted playsinline></video>
+            <canvas id="canvas" style="display:none;"></canvas>
+        </div>
+        <div class="panel-jefe">
+            <div class="avatar-jefe" id="avatar">💼</div>
+            <p id="texto-jefe">Presiona "Encender Cámara" para iniciar la entrevista.</p>
+        </div>
+    </div>
+
+    <!-- Botones de acción -->
+    <div class="controles">
+        <button class="btn-iniciar" id="btn-camara" onclick="iniciarCamara()">1. Encender Cámara y Micrófono</button>
+        <button class="btn-grabar" id="btn-grabar" onclick="empezarRespuesta()" disabled>2. Responder al Jefe</button>
+        <button class="btn-detener" id="btn-detener" onclick="enviarRespuesta()">3. Enviar Respuesta</button>
+    </div>
+
+    <!-- Panel de evaluación -->
+    <div class="resultados" id="panel-resultados">
+        <h3>📊 Evaluación del Turno</h3>
+        <div id="contenido-evaluacion"></div>
+    </div>
+</div>
+
+<script>
+    let stream;
+    let mediaRecorder;
+    let audioChunks = [];
+    let numeroPregunta = 1;
+
+    // 1. Prender cámara y micrófono
+    async function iniciarCamara() {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+            document.getElementById('camara').srcObject = stream;
+            document.getElementById('btn-grabar').disabled = false;
+            document.getElementById('btn-camara').style.display = 'none';
+            
+            const saludo = "Buenos días. Ya revisé tu perfil. Presiona Responder al Jefe y cuéntame brevemente por qué debería contratarte para este puesto.";
+            document.getElementById('texto-jefe').innerText = saludo;
+            hablarTexto(saludo);
+        } catch (err) {
+            alert("Debes permitir el acceso a la cámara y al micrófono para realizar la entrevista.");
+        }
+    }
+
+    // 2. Grabar audio del usuario
+    function empezarRespuesta() {
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+        mediaRecorder.onstop = procesarEnvio;
+        
+        mediaRecorder.start();
+        document.getElementById('btn-grabar').style.display = 'none';
+        document.getElementById('btn-detener').style.display = 'inline-block';
+        document.getElementById('texto-jefe').innerText = "🎙️ Escuchando tu respuesta... (Mantén contacto visual con la cámara)";
+    }
+
+    // 3. Detener grabación y disparar envío
+    function enviarRespuesta() {
+        mediaRecorder.stop();
+        document.getElementById('btn-detener').style.display = 'none';
+        document.getElementById('texto-jefe').innerText = "⏳ El jefe está evaluando tu vestimenta, tono de voz y respuesta...";
+    }
+
+    // 4. Capturar foto + audio y enviarlos a FastAPI (/entrevistar)
+    async function procesarEnvio() {
+        // Tomar foto de la cámara para evaluar vestimenta y postura
+        const video = document.getElementById('camara');
+        const canvas = document.getElementById('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        
+        const fotoBlob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+
+        // Armar formulario para enviar a Python
+        const formData = new FormData();
+        formData.append('puesto', document.getElementById('puesto').value);
+        formData.append('industria', document.getElementById('industria').value);
+        formData.append('es_pagado', document.getElementById('plan').value);
+        formData.append('numero_pregunta', numeroPregunta);
+        formData.append('foto_camara', fotoBlob, 'captura.jpg');
+        formData.append('audio_usuario', audioBlob, 'respuesta.webm');
+
+        try {
+            const respuesta = await fetch('/entrevistar', { method: 'POST', body: formData });
+            const datos = await respuesta.json();
+
+            mostrarResultados(datos);
+            numeroPregunta++;
+            document.getElementById('btn-grabar').style.display = 'inline-block';
+        } catch (error) {
+            document.getElementById('texto-jefe').innerText = "❌ Error conectando con el servidor Python.";
+            document.getElementById('btn-grabar').style.display = 'inline-block';
+        }
+    }
+
+    // 5. Mostrar respuesta y hacer hablar al jefe
+    function mostrarResultados(datos) {
+        const panel = document.getElementById('panel-resultados');
+        const contenido = document.getElementById('contenido-evaluacion');
+        panel.style.display = 'block';
+
+        if (datos.modo === "GRATUITO") {
+            document.getElementById('texto-jefe').innerText = datos.respuesta_voz_jefe;
+            hablarTexto(datos.respuesta_voz_jefe);
+
+            contenido.innerHTML = `
+                <p><strong>Puntaje General del Turno:</strong> ${datos.puntaje_general}/100</p>
+                <div class="bloqueado">
+                    <p>Vestimenta: Excelente elección de camisa, pero mejora la iluminación frontal.</p>
+                    <p>Tono de voz: Buen ritmo, reduciste muletillas en un 80%.</p>
+                </div>
+                <p>${datos.mensaje_bloqueo}</p>
+                <a href="https://api.whatsapp.com/send?phone=51945571569&text=Hola,%20quiero%20pagar%20S/%2019%20por%20Yape%20para%20el%20Modo%20PRO"
+                target="_blank" 
+                   style="background: #25D366; color: white; padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block; margin-top: 10px;">
+                   📲 Pagar S/ 19 por Yape (Ir a WhatsApp)
+                </a>
+                <div style="margin-top: 15px;">
+                    <input type="text" id="codigo-pro" placeholder="Pega aquí tu código PRO">
+                    <button onclick="activarCodigoPro()" style="background: #f59e0b; color: black;">Activar</button>
+                </div>
+            `;
+
+        } else {
+            const info = datos.datos_completos;
+            document.getElementById('texto-jefe').innerText = info.respuesta_voz_jefe;
+            hablarTexto(info.respuesta_voz_jefe);
+
+            contenido.innerHTML = `
+                <p>👔 <strong>Vestimenta (${info.evaluacion.puntaje_vestimenta}/100):</strong> ${info.evaluacion.feedback_vestimenta}</p>
+                <p>🗣️ <strong>Tono de Voz (${info.evaluacion.puntaje_voz}/100):</strong> ${info.evaluacion.feedback_voz}</p>
+                <p>💪 <strong>Seguridad (${info.evaluacion.puntaje_seguridad}/100):</strong> ${info.evaluacion.feedback_seguridad}</p>
+                ${info.entrevista_finalizada ? `<hr><h4>📋 Veredicto Final del Jefe:</h4><p>${info.reporte_final_pro}</p>` : ''}
+            `;
+        }
+    }
+
+    // 6. Sintetizador de voz del navegador
+    function hablarTexto(texto) {
+        window.speechSynthesis.cancel();
+        const mensaje = new SpeechSynthesisUtterance(texto);
+        mensaje.lang = 'es-ES';
+        mensaje.rate = 1.05; // Velocidad natural
+        mensaje.pitch = 0.9; // Tono ligeramente más grave/ejecutivo
+
+        const avatar = document.getElementById('avatar');
+        mensaje.onstart = () => avatar.classList.add('hablando');
+        mensaje.onend = () => avatar.classList.remove('hablando');
+
+        window.speechSynthesis.speak(mensaje);
+    }
+        async function activarCodigoPro() {
+        const codigo = document.getElementById('codigo-pro').value.trim();
+        const res = await fetch('/validar-codigo', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ codigo: codigo })
+        });
+        const data = await res.json();
+
+        if (data.valido) {
+            document.getElementById('plan').value = "true";
+            alert("🎉 ¡Código válido! Ya tienes activo el Modo PRO (8 preguntas + reporte detallado).");
+        } else {
+            alert("❌ Código incorrecto o ya fue utilizado.");
+        }
+    }
+</script>
+</body>
+</html>
